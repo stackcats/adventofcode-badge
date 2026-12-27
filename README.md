@@ -1,34 +1,46 @@
 # Advent of Code Badge Generator
 
-An interface over [Shields.io](https://shields.io) to facilitate the creation of badges from Advent of Code.
-
-Deploy on your [Vercel](https://vercel.com) instance
+Show your Advent of Code progress on GitHub with [Shields.io](https://shields.io).
+A Tampermonkey script sends your yearly star counts to a private Vercel Blob file.
+Your Advent of Code session stays in your browser.
 
 ---
 
 ## Setup
 
-#### Get your session id 
+### 1. Configure Vercel
 
-There is no open api to get user's profile.
-
-Press F12 while you are logged in on [adventofcode.com](https://adventofcode.com/) to open the developer tools of your browser. 
-
-Then open the `Application` Tab on Chromium Browsers or `Storage` on Firefox. There you can have a look at your cookies and copy the session id.
-
-#### Deploy to Vercel
-
-Import project from this repo.
+Use your existing Vercel project to keep the same badge URLs. For a new project, import this repository.
 
 [![Deploy to Vercel](https://vercel.com/button)](https://vercel.com/import/project?template=https://github.com/stackcats/adventofcode-badge)
 
-Add your environment variable named `AOC_SESSION` value is your session id.
+1. Connect a **private** [Vercel Blob store](https://vercel.com/docs/vercel-blob/private-storage) to the project for Production. Keep the default environment variable names so the Blob SDK can use the connected store.
+2. Generate a random sync key locally. Keep a copy for Tampermonkey.
 
-Click deploy. See your domains to use the API!
+   ```sh
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   ```
+
+3. Save the key as the **SYNC_SECRET** environment variable in Vercel. Remove the old `AOC_SESSION` variable. Deploy the updated project with Node.js 22 or later.
+
+### 2. Sync from your browser
+
+1. Install [Tampermonkey](https://www.tampermonkey.net/). Open [the userscript](scripts/aoc-badge.user.js) and click **Raw** to install it, or paste its contents into a new Tampermonkey script and save.
+2. Log in to [Advent of Code](https://adventofcode.com/events) and open the Tampermonkey menu on that page.
+3. Select **Configure badge sync**. Enter your production URL (e.g. `https://adventofcode-badge.vercel.app`, without `/api`), then your `SYNC_SECRET`. Allow the request to your own deployment. Never enter your AoC cookie or Blob credentials here.
+4. Check the reported total and open `/api` on your deployment. The first successful sync creates `stars.json`. Until then, the API returns HTTP 503.
+
+The script checks progress on the Events page, after answer submissions, and on other signed-in AoC page loads if the last check was at least an hour ago. Only changed counts are uploaded automatically. Use **Sync badge now** to retry or resync from another device. Each deployment tracks one AoC account.
+
+The script stores the key in Tampermonkey storage. To rotate it, change `SYNC_SECRET`, redeploy, and run **Configure badge sync** again. The server rejects incomplete data and decreases in any year's count. If your session expires, sign back in and visit Events. Your badges keep showing the last successful sync.
 
 ## API
 
-#### Response
+### GET /api
+
+The public response includes each synced year starting with 2015 and the sum in `allStars`. The Vercel CDN caches successful responses for one hour. Shields.io and GitHub may cache badges longer.
+
+Example response for a shortened history
 
 ```js
 {
@@ -43,9 +55,17 @@ Click deploy. See your domains to use the API!
 }
 ```
 
-* The API fetch star-counts from 2015 to the current year.
+### POST /api/sync
 
-* We can show all star-counts or each year respectively.
+The userscript sends a JSON object mapping years to integer counts with `Authorization: Bearer <SYNC_SECRET>`. The server calculates the total. Repeating a sync with identical counts skips the write.
+
+## Local tests
+
+Run `yarn install --frozen-lockfile` and `yarn test` with Node.js 22+ and Yarn 1. Tests use simulated AoC pages and Blob storage. No credentials are needed.
+
+## Badges
+
+Use a year or `allStars` as the Shields.io query. If you deploy a fork, use your own API URL in your badges.
 
 <p><a href = "https://adventofcode.com/"><img src="https://img.shields.io/badge/dynamic/json?style=for-the-badge&logo=data:image/jpg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD//gAfQ29tcHJlc3NlZCBieSBqcGVnLXJlY29tcHJlc3P/2wCEAAQEBAQEBAQEBAQGBgUGBggHBwcHCAwJCQkJCQwTDA4MDA4MExEUEA8QFBEeFxUVFx4iHRsdIiolJSo0MjRERFwBBAQEBAQEBAQEBAYGBQYGCAcHBwcIDAkJCQkJDBMMDgwMDgwTERQQDxAUER4XFRUXHiIdGx0iKiUlKjQyNEREXP/CABEIAEAAQAMBIgACEQEDEQH/xAAcAAEAAgIDAQAAAAAAAAAAAAAABggFBwMECQH/2gAIAQEAAAAAo+ZXkwwNz5LQwnkD3pk68TyBrFb2kfbiejq3H30t5vM/jFs4d0tlVAMhcWlS5tScQAf/xAAYAQADAQEAAAAAAAAAAAAAAAABBQYCBP/aAAgBAhAAAABtxDuVyOa9rAi/ysLH/8QAGAEAAwEBAAAAAAAAAAAAAAAAAQIEAAP/2gAIAQMQAAAAnbL0oM3Osxl8n//EADYQAAEEAQEEBwYEBwAAAAAAAAIBAwQFBgcACBEhEBITIDEyQRQVIlNhchYXMFJic4KRkqPB/9oACAEBAAE/AOmkpLTI7SJS0sQpM+USgyyKoimqJx9dsgx+4xa2k0d9CKJYx0BXWTVFUe0BDHmPFOaL393xvtNXcR+jr5f4sntvLN9TWDIS/fGgH/oEe7K0xz6JQV2UHi85ynmxhlNSWG+2RGj5oTiBxIEVPUujduDr6wYx9AnF/aKe29E31NWZxfMrIRdFdpjntpSzsji4xNSpiRjkuSng7ECaBOKq31+Cuf09OCbyuc4gzDrbEGLqqjgDQMv8GXgaDkgtuhtHyXd11l5XdfHqbt7z+0okKQp/R9v4HNsH3d4GB59VZjQ5G5JrWWpKLElNorqdu0oIoOhyLbUTd/haj51+KrjIHYlcMCPGWNGaTtjJpSVVVw+QptIud3LRnlXQo9tdM+VGESfJQ/5pr1G9s63m82ypmZXU7DFJWPgbRA3wffNs+Sobh9wRIiEQFVJVREROaqq7acwPyR0kfu81sZSvK37Y7EeeJRYI+TcVkC5Ca+u2ZsNa8aRpZ4XayWJRAr7cUHyBDeb88OSI7OtOsOuMvtk262SgYGnAhIV4Kiovqnd3ZdLEvLNdQb6OiVNW6qQEd8r8oPFz7GdtftWS1CyH3VUSVXGqpwhjdXyyXvApH/A20J1Yd03yT2axdIscsyBuaHyD8BkD9vgW281pczBkhqXjjYlW2Kh7yBrmAPn5JA/wO9yqZgSbSuj2sxYkByS0EmQIK4rTKkiGaCPMlFPTbWzVXHKHDKjTPTOcycN+A2MmRFPiLcMk5Ndb5jvifToRqtSWONWemOpEuP7rCE6kR+YfAFionxxzJfUPFva/j1MS7tY1DPObVNyXBiSTBQJxlF+FVRfX9L//xAAlEQACAwABAwMFAQAAAAAAAAABAgMEBQARQVEGEDESFDI0YpH/2gAIAQIBAT8A5o2Wp0LlpAC0MLuAfjqo68y7T3s6lccAPNCjkD4BI9tSTVhijky68MzBuskcjFSy/wAnzzV9V13zNGjoU7FG29eRVSVeqsxHZhzH9VVosrNoUali7bSBFZIkIVWHljzLl1Zo5JNSvDAWYGOONixC/wBHz7bfX1JqR4Fb9WuwkuzAf4gPnmMD6Y1nw7H6VpjJTlPnuhPs6l0dQxUkEdR8jmRk18isYISzu7l5JX/J2Pc81sqvr1ft5yVKsHjkX8kYdxyNTHGiFyxVQPqPyenc8//EACIRAAICAAUFAQAAAAAAAAAAAAECAAMEEBIhURETIzJBgf/aAAgBAwEBPwCIup1Xkx10O68HplWKySLCRwRK8O3cR0cMoYbiWYdjY7uyqpb7LBWCBWxPJOVXgrNzex2QS3z1i0ey7MMhLLDY3U7fAJXYam1D9EO5Jn//2Q==&labelColor=black&color=118a03&label=2015&query=2015&url=https://adventofcode-badge.vercel.app/api" target="_blank"></a></p>
 <p><a href = "https://adventofcode.com/"><img src="https://img.shields.io/badge/dynamic/json?style=for-the-badge&logo=data:image/jpg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD//gAfQ29tcHJlc3NlZCBieSBqcGVnLXJlY29tcHJlc3P/2wCEAAQEBAQEBAQEBAQGBgUGBggHBwcHCAwJCQkJCQwTDA4MDA4MExEUEA8QFBEeFxUVFx4iHRsdIiolJSo0MjRERFwBBAQEBAQEBAQEBAYGBQYGCAcHBwcIDAkJCQkJDBMMDgwMDgwTERQQDxAUER4XFRUXHiIdGx0iKiUlKjQyNEREXP/CABEIAEAAQAMBIgACEQEDEQH/xAAcAAEAAgIDAQAAAAAAAAAAAAAABggFBwMECQH/2gAIAQEAAAAAo+ZXkwwNz5LQwnkD3pk68TyBrFb2kfbiejq3H30t5vM/jFs4d0tlVAMhcWlS5tScQAf/xAAYAQADAQEAAAAAAAAAAAAAAAABBQYCBP/aAAgBAhAAAABtxDuVyOa9rAi/ysLH/8QAGAEAAwEBAAAAAAAAAAAAAAAAAQIEAAP/2gAIAQMQAAAAnbL0oM3Osxl8n//EADYQAAEEAQEEBwYEBwAAAAAAAAIBAwQFBgcACBEhEBITIDEyQRQVIlNhchYXMFJic4KRkqPB/9oACAEBAAE/AOmkpLTI7SJS0sQpM+USgyyKoimqJx9dsgx+4xa2k0d9CKJYx0BXWTVFUe0BDHmPFOaL393xvtNXcR+jr5f4sntvLN9TWDIS/fGgH/oEe7K0xz6JQV2UHi85ynmxhlNSWG+2RGj5oTiBxIEVPUujduDr6wYx9AnF/aKe29E31NWZxfMrIRdFdpjntpSzsji4xNSpiRjkuSng7ECaBOKq31+Cuf09OCbyuc4gzDrbEGLqqjgDQMv8GXgaDkgtuhtHyXd11l5XdfHqbt7z+0okKQp/R9v4HNsH3d4GB59VZjQ5G5JrWWpKLElNorqdu0oIoOhyLbUTd/haj51+KrjIHYlcMCPGWNGaTtjJpSVVVw+QptIud3LRnlXQo9tdM+VGESfJQ/5pr1G9s63m82ypmZXU7DFJWPgbRA3wffNs+Sobh9wRIiEQFVJVREROaqq7acwPyR0kfu81sZSvK37Y7EeeJRYI+TcVkC5Ca+u2ZsNa8aRpZ4XayWJRAr7cUHyBDeb88OSI7OtOsOuMvtk262SgYGnAhIV4Kiovqnd3ZdLEvLNdQb6OiVNW6qQEd8r8oPFz7GdtftWS1CyH3VUSVXGqpwhjdXyyXvApH/A20J1Yd03yT2axdIscsyBuaHyD8BkD9vgW281pczBkhqXjjYlW2Kh7yBrmAPn5JA/wO9yqZgSbSuj2sxYkByS0EmQIK4rTKkiGaCPMlFPTbWzVXHKHDKjTPTOcycN+A2MmRFPiLcMk5Ndb5jvifToRqtSWONWemOpEuP7rCE6kR+YfAFionxxzJfUPFva/j1MS7tY1DPObVNyXBiSTBQJxlF+FVRfX9L//xAAlEQACAwABAwMFAQAAAAAAAAABAgMEBQARQVEGEDESFDI0YpH/2gAIAQIBAT8A5o2Wp0LlpAC0MLuAfjqo68y7T3s6lccAPNCjkD4BI9tSTVhijky68MzBuskcjFSy/wAnzzV9V13zNGjoU7FG29eRVSVeqsxHZhzH9VVosrNoUali7bSBFZIkIVWHljzLl1Zo5JNSvDAWYGOONixC/wBHz7bfX1JqR4Fb9WuwkuzAf4gPnmMD6Y1nw7H6VpjJTlPnuhPs6l0dQxUkEdR8jmRk18isYISzu7l5JX/J2Pc81sqvr1ft5yVKsHjkX8kYdxyNTHGiFyxVQPqPyenc8//EACIRAAICAAUFAQAAAAAAAAAAAAECAAMEEBIhURETIzJBgf/aAAgBAwEBPwCIup1Xkx10O68HplWKySLCRwRK8O3cR0cMoYbiWYdjY7uyqpb7LBWCBWxPJOVXgrNzex2QS3z1i0ey7MMhLLDY3U7fAJXYam1D9EO5Jn//2Q==&labelColor=black&color=118a03&label=2016&query=2016&url=https://adventofcode-badge.vercel.app/api" target="_blank"></a></p>
