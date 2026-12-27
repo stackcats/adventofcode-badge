@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Advent of Code Badge Sync
 // @namespace    https://github.com/stackcats/adventofcode-badge
-// @version      1.0.0
+// @version      1.0.1
 // @description  Sync yearly star counts to your Vercel badge when you visit Advent of Code.
 // @match        https://adventofcode.com/*
 // @noframes
@@ -24,14 +24,26 @@
     if (!isLoggedIn(doc)) throw new Error('Log in to Advent of Code first.');
     const counts = {};
     for (const row of doc.querySelectorAll('main .eventlist-event')) {
-      // The most recent year's link points to "/" and zero-star rows can be blank.
-      const match = row.textContent.trim().match(/^\[(\d{4})\]\s*(?:(\d+)\s*\*)?$/);
-      if (!match || Object.hasOwn(counts, match[1])) {
-        throw new Error('Unexpected event row. Sync cancelled.');
+      // Only calendar links identify years. The current year's href can be "/".
+      const link = row.querySelector('a');
+      const year = link?.textContent.trim().match(/^\[(\d{4})\]$/)?.[1];
+      if (!year) continue;
+      if (Object.hasOwn(counts, year)) throw new Error('Duplicate event year: ' + year);
+
+      // AoC shows "12* / 24*". Never count the maximum as earned stars.
+      const text = row.textContent.replace(link.textContent, '').trim();
+      const match = text.match(/^(?:(\d+)\s*\*)?\s*(?:\/\s*(\d+)\s*\*)?$/);
+      if (!match || (match[2] && Number(match[1] || 0) > Number(match[2]))) {
+        throw new Error('Unexpected star count for ' + year + '. Sync cancelled.');
       }
-      counts[match[1]] = Number(match[2] || 0);
+      counts[year] = Number(match[1] || 0);
     }
     if (!Object.keys(counts).length) throw new Error('No events found.');
+    const now = new Date();
+    const latest = now.getUTCFullYear() - (now.getUTCMonth() === 11 ? 0 : 1);
+    for (let year = 2015; year <= latest; year++) {
+      if (!Object.hasOwn(counts, year)) throw new Error('Missing event year: ' + year);
+    }
     return counts;
   }
 

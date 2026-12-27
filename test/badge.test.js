@@ -94,14 +94,14 @@ const events = '<header><div class="user">player</div></header><main>' +
     (stars ? `<span class="star-count">${stars}*</span>` : '') + '</div>'
   ).join('') + '</main>';
 
-function browser() {
+function browser(page = events) {
   const values = new Map();
   const menus = {};
   const prompts = ['https://example.vercel.app/', 'test-secret'];
   const posts = [];
   const context = {
     location: { pathname: '/events' },
-    document: new DOMParser().parseFromString(events, 'text/html'),
+    document: new DOMParser().parseFromString(page, 'text/html'),
     DOMParser, prompt: () => prompts.shift(), alert() {}, console: { warn() {} },
     GM_getValue: (key, fallback) => values.get(key) ?? fallback,
     GM_setValue: (key, value) => values.set(key, value),
@@ -135,6 +135,55 @@ test('configuration syncs only counts and GET preserves the Shields.io contract'
   assert.deepEqual(result.body, { ...expected, allStars: '53*' });
   await visit();
   assert.equal(posts.length, 1);
+});
+
+test('handle non-breaking spaces and skip the total row', async () => {
+  const page = events
+    .replace('50*', '50&nbsp;*')
+    .replace('3*</span>', '3*</span>&nbsp;/&nbsp;24*')
+    .replace('</main>', '<div class="eventlist-event">Total stars: <span class="star-count">53*</span></div></main>');
+  const { menus, posts } = browser(page);
+  await menus['Configure badge sync']();
+  assert.equal(posts.length, 1);
+  assert.deepEqual(JSON.parse(posts[0].data), counts);
+});
+
+test('the 2026 Events layout syncs 536 earned stars without counting the maxima', async () => {
+  const page = '<header><div class="user">player</div></header><main>' +
+    Object.keys(counts).reverse().map(y => {
+      const earned = y === '2026' ? 12 : y === '2025' ? 24 : y < 2025 ? 50 : 0;
+      const limit = y >= 2025 ? 24 : 50;
+      return `<div class="eventlist-event"><a href="/${+y === year ? '' : y}">[${y}]</a> ` +
+        `<span class="star-count">${earned}*</span> <span> / ${limit}*</span></div>`;
+    }).join('') + '<p>Total stars: <span class="star-count">536*</span></p></main>';
+  const { menus, posts } = browser(page);
+  await menus['Configure badge sync']();
+  assert.equal(posts.length, 1);
+  const result = await request(get);
+  assert.equal(result.body[2026], '12*');
+  assert.equal(result.body[2025], '24*');
+  assert.equal(result.body[2015], '50*');
+  assert.equal(result.body.allStars, '536*');
+});
+
+test('a maximum alone is never used as the earned count', async () => {
+  const { menus, posts } = browser(events.replace('[2016]</a>', '[2016]</a> / 50*'));
+  await menus['Configure badge sync']();
+  assert.deepEqual(JSON.parse(posts[0].data), counts);
+});
+
+test('malformed star counts, duplicate and missing years prevent the first upload', async () => {
+  for (const page of [
+    events.replace('50*', '??'),
+    events.replace('50*', '50* / 24*'),
+    events.replace('50*', '50* / ??'),
+    events.replace('[2016]', '[2015]'),
+    events.replace('<a href="/2016">[2016]</a>', ''),
+  ]) {
+    const { menus, posts } = browser(page);
+    await menus['Configure badge sync']();
+    assert.equal(posts.length, 0);
+  }
 });
 
 test('answer pages refresh immediately, without syncing logged-out or malformed pages', async () => {
