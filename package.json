@@ -15,6 +15,6 @@
     "@vercel/blob": "^3.0.1"
   },
   "devDependencies": {
-    "linkedom": "^0.18.12"
+    "happy-dom": "^21.0.4"
   }
 }

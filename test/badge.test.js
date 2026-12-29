@@ -1,8 +1,7 @@
-const { test, beforeEach, afterEach } = require('node:test');
+const { test, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
-const { DOMParser } = require('linkedom');
 const blob = require('@vercel/blob');
 const get = require('../api');
 const sync = require('../api/sync');
@@ -17,6 +16,14 @@ counts[year] = 3;
 const originalSecret = process.env.SYNC_SECRET;
 const headers = { authorization: 'Bearer test-secret', 'content-type': 'application/json' };
 let stored;
+let window;
+
+before(async () => {
+  const { Window } = await import('happy-dom');
+  window = new Window();
+});
+
+after(() => window.close());
 
 beforeEach(t => {
   process.env.SYNC_SECRET = 'test-secret';
@@ -95,6 +102,7 @@ const events = '<header><div class="user">player</div></header><main>' +
   ).join('') + '</main>';
 
 function browser(page = events) {
+  const { DOMParser } = window;
   const values = new Map();
   const menus = {};
   const prompts = ['https://example.vercel.app/', 'test-secret'];
